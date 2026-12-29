@@ -18,12 +18,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6, verified 2026-08-28
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Test offline secret reader
+        run: python3 -B .trunk/configs/tests/test_trufflehog_to_sarif.py
+
       - name: Check Bash syntax
-        run: bash -n bin/merry-setup action/preflight.sh action/resolve.sh action/run.sh test/*.sh
+        run: |
+          for script in bin/merry-setup action/preflight.sh action/resolve.sh action/run.sh test/*.sh; do
+            bash -n "$script" || exit
+          done
 
       - name: Run ShellCheck
         run: shellcheck bin/merry-setup action/preflight.sh action/resolve.sh action/run.sh test/*.sh
@@ -32,7 +38,23 @@ jobs:
         run: bash test/run.sh
 
       - name: Set up Trunk launcher
-        uses: trunk-io/trunk-action/setup@e1234e67a86010d61ddac8d8ebf4b783e2ffd2fa  # v2.0.0
+        uses: trunk-io/trunk-action/setup@e1234e67a86010d61ddac8d8ebf4b783e2ffd2fa # v2.0.0
+
+      # pinact upgrade reports new upstream action releases, which is not a CI gate; the pin lint still runs.
+      - name: Disable pinact upgrade in CI
+        run: |
+          cat > .trunk/user.yaml <<'EOF'
+          version: 0.1
+          lint:
+            definitions:
+              - name: pinact
+                commands:
+                  - name: upgrade
+                    enabled: false
+          EOF
 
       - name: Run Trunk checks
         run: '"$TRUNK_PATH" check --all --no-progress --no-fix'
+        env:
+          # pinact upgrade lists action tags through the GitHub API; unauthenticated calls share a 60/h limit per runner IP.
+          GITHUB_TOKEN: ${{ github.token }}
